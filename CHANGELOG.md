@@ -2,6 +2,11 @@
 
 All notable changes to pi-sdr-feeder. Newest first.
 
+## 1.0.2 — 2026-12-05
+
+- Status page: the UAT (978 MHz) card now shows ground-station messages and aircraft messages separately, so you can tell at a glance whether you're hearing FAA ground stations or only passing UAT aircraft.
+- Status page: counts complete message lines, so a message split across two network reads is no longer counted twice or missed.
+
 ## 1.0.1 — 2026-12-04
 
 - Status page: no longer counts the status line dump978-fa sends when a program connects, so a 978 MHz (UAT) card can't show "RECEIVING" before any real traffic arrives.

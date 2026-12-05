@@ -35,26 +35,50 @@ RTL_IDS = {("0bda", "2838"), ("0bda", "2832")}
 
 lock = threading.Lock()
 stamps = {d["serial"]: collections.deque() for d in DONGLES}
+# UAT only: ground-station uplinks ("+" lines) and aircraft downlinks ("-" lines).
+up_stamps = {d["serial"]: collections.deque() for d in DONGLES}
+down_stamps = {d["serial"]: collections.deque() for d in DONGLES}
 last_msg = {d["serial"]: 0.0 for d in DONGLES}
 
 
+def is_uat(d):
+    return d.get("service") == "dump978-fa"
+
+
 def listen(d):
-    """Stay connected to the decoder's output port and count lines."""
+    """Stay connected to the decoder's output port and count message lines."""
     s = d["serial"]
+    uat = is_uat(d)
     while True:
         try:
             with socket.create_connection(("127.0.0.1", d["feed_port"]), timeout=10) as c:
                 c.settimeout(600)
+                buf = b""
                 while True:
                     data = c.recv(65536)
                     if not data:
                         break
-                    # Count message lines; skip "!" status lines (dump978-fa sends one on connect).
-                    n = data.count(b"\n") - data.count(b"\n!") - (1 if data.startswith(b"!") else 0)
+                    buf += data
+                    lines = buf.split(b"\n")
+                    buf = lines.pop()
+                    n = up = down = 0
+                    for line in lines:
+                        line = line.strip()
+                        # Skip blanks and "!" status lines (dump978-fa sends one on connect).
+                        if not line or line.startswith(b"!"):
+                            continue
+                        n += 1
+                        if uat:
+                            if line.startswith(b"+"):
+                                up += 1
+                            elif line.startswith(b"-"):
+                                down += 1
                     if n:
                         now = time.time()
                         with lock:
                             stamps[s].extend([now] * n)
+                            up_stamps[s].extend([now] * up)
+                            down_stamps[s].extend([now] * down)
                             last_msg[s] = now
         except OSError:
             pass
@@ -104,10 +128,12 @@ def status():
     for d in DONGLES:
         s = d["serial"]
         with lock:
+            for dq in (stamps[s], up_stamps[s], down_stamps[s]):
+                while dq and dq[0] < now - 60:
+                    dq.popleft()
             q = stamps[s]
-            while q and q[0] < now - 60:
-                q.popleft()
             per_min = len(q)
+            up_min, down_min = len(up_stamps[s]), len(down_stamps[s])
             per_10s = sum(1 for t in q if t >= now - 10)
             last = last_msg[s]
         u = usb.get(s)
@@ -125,6 +151,8 @@ def status():
                 "state": state, "label": label, "service": d["service"],
                 "service_state": svc, "usb_port": u["usb_port"] if u else None,
                 "per_min": per_min, "per_10s": per_10s, "last_age": age}
+        if is_uat(d):
+            card["uplinks_per_min"], card["downlinks_per_min"] = up_min, down_min
         if d["aircraft_json"] and u:
             c = aircraft_counts(d["aircraft_json"])
             if c:
@@ -185,6 +213,7 @@ function render(j){
  const m=document.getElementById('cards');
  m.innerHTML=j.dongles.map(d=>{
   let extra='';
+  if(d.uplinks_per_min!==undefined) extra+=`<div class="row"><span>Ground stations (last min)</span><span>${d.uplinks_per_min} msgs</span></div><div class="row"><span>Aircraft msgs (last min)</span><span>${d.downlinks_per_min} msgs</span></div>`;
   if(d.aircraft!==undefined) extra+=`<div class="row"><span>Aircraft (with position)</span><span>${d.aircraft} (${d.with_pos})</span></div>`;
   const flash = prev[d.serial]!==undefined && d.per_10s>0 && d.last_age!==null && d.last_age<=2 ? ' pulse':'';
   return `<div class="card ${d.state}">
