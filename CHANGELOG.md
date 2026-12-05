@@ -2,6 +2,10 @@
 
 All notable changes to pi-sdr-feeder. Newest first.
 
+## 1.0.3 — 2026-12-05
+
+- Status page: fixed the AIS card showing 0 messages. AIS sentences start with "!", the same character as dump978-fa's status line, so 1.0.1 and 1.0.2 skipped every AIS message. The "!" filter now applies to the UAT card only.
+
 ## 1.0.2 — 2026-12-05
 
 - Status page: the UAT (978 MHz) card now shows ground-station messages and aircraft messages separately, so you can tell at a glance whether you're hearing FAA ground stations or only passing UAT aircraft.

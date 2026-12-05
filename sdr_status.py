@@ -64,8 +64,9 @@ def listen(d):
                     n = up = down = 0
                     for line in lines:
                         line = line.strip()
-                        # Skip blanks and "!" status lines (dump978-fa sends one on connect).
-                        if not line or line.startswith(b"!"):
+                        # Skip blanks, and for UAT the "!" status line dump978-fa sends on
+                        # connect. (AIS NMEA sentences also start with "!", so only for UAT.)
+                        if not line or (uat and line.startswith(b"!")):
                             continue
                         n += 1
                         if uat:
