@@ -17,7 +17,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = 8095
-VERSION = "1.1.1"
+VERSION = "1.1.2"
 
 # One entry per dongle, matched by the serial number written to its EEPROM.
 # The installer writes /opt/sdr-status/dongles.json; these are the defaults.
@@ -171,7 +171,7 @@ def status():
 PAGE = r"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pi SkyHarbor status</title>
+<title>SkyHarbor status</title>
 <style>
 :root{--bg:#14181d;--card:#1f252c;--txt:#e8ecf0;--dim:#93a0ad;
 --green:#2fb35a;--amber:#e0a020;--red:#d9443a}
@@ -205,7 +205,7 @@ border-top:1px solid #2c343d;font-size:15px}
 #others{padding:0 16px 16px;color:var(--amber)}
 #err{display:none;margin:12px;padding:12px;border-radius:8px;background:var(--red);color:#fff;font-weight:700}
 </style></head><body>
-<header><h1>Pi SkyHarbor <span class="ver">__VERSION__</span></h1><span id="meta"></span></header>
+<header><h1>SkyHarbor <span class="ver">__VERSION__</span></h1><span id="meta"></span></header>
 <div id="err">Lost contact with the Pi - retrying...</div>
 <main id="cards"></main>
 <div id="others"></div>
