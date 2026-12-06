@@ -2,6 +2,10 @@
 
 All notable changes to Pi SkyHarbor Feeder (formerly pi-sdr-feeder). Newest first.
 
+## 1.1.1 — 2026-12-05
+
+- Status page: header and browser tab now read "Pi SkyHarbor" to match the project name.
+
 ## 1.1.0 — 2026-12-05
 
 - New name: **Pi SkyHarbor Feeder** (repository `WA7JH/pi-skyharbor-feeder`, formerly `pi-sdr-feeder`). Old links redirect to the new address.
