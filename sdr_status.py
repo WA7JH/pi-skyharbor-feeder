@@ -16,11 +16,12 @@ import socket
 import subprocess
 import threading
 import time
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = 8095
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 
 # One entry per dongle, matched by the serial number written to its EEPROM.
 # The installer writes /opt/sdr-status/dongles.json; these are the defaults.
@@ -288,7 +289,137 @@ def map_data():
     if _station["v"] is None and now - _station["t"] > 60:
         _station.update(v=station(), t=now)
     return {"time": time.strftime("%H:%M:%S"), "host": socket.gethostname(),
-            "station": _station["v"], "aircraft": map_aircraft(), "ships": map_ships()}
+            "station": _station["v"], "aircraft": map_aircraft(), "ships": map_ships(),
+            "cache": cache_info()}
+
+
+# ---------------------------------------------------------------- map cache ---
+# The Pi keeps its own copy of the map software (Leaflet) and of every background
+# map tile anyone views, so the map keeps working when the internet is down and
+# phones only need to reach the Pi. Tiles come from OpenStreetMap, fetched one at a
+# time as they're viewed (never bulk-downloaded), per OSM's tile usage policy.
+# systemd's CacheDirectory= gives this service a writable /var/cache/sdr-status.
+CACHE_DIR = os.environ.get("CACHE_DIRECTORY", "/var/cache/sdr-status").split(":")[0]
+CACHE_MAX_MB = 500            # oldest tiles are removed beyond this
+TILE_REFRESH_DAYS = 30        # re-download a tile this old when the internet is up
+TILE_URL = "https://tile.openstreetmap.org/%d/%d/%d.png"
+USER_AGENT = "SkyHarbor/%s (+https://github.com/WA7JH/pi-skyharbor-feeder)" % VERSION
+LIBS = {  # local name -> (source, content type)
+    "leaflet.js": ("https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js",
+                   "application/javascript"),
+    "leaflet.css": ("https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css", "text/css"),
+}
+_cache = {"lock": threading.Lock(), "bytes": 0, "tiles": 0, "writable": False, "writes": 0}
+
+
+def _fetch(url, timeout=10):
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def _save(path, data):
+    """Write atomically; returns False if the cache isn't writable."""
+    if not _cache["writable"]:
+        return False
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = "%s.%d.tmp" % (path, threading.get_ident())
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+        return True
+    except OSError:
+        return False
+
+
+def _cache_scan():
+    """Count what's cached and trim it to CACHE_MAX_MB, oldest first."""
+    files = []
+    for root, _, names in os.walk(os.path.join(CACHE_DIR, "tiles")):
+        for n in names:
+            fp = os.path.join(root, n)
+            try:
+                st = os.stat(fp)
+                files.append((st.st_mtime, st.st_size, fp))
+            except OSError:
+                pass
+    total = sum(f[1] for f in files)
+    limit = CACHE_MAX_MB * 1024 * 1024
+    if total > limit:
+        files.sort()
+        while files and total > limit * 0.9:
+            _, size, fp = files.pop(0)
+            try:
+                os.remove(fp)
+                total -= size
+            except OSError:
+                pass
+    with _cache["lock"]:
+        _cache["bytes"], _cache["tiles"] = total, len(files)
+
+
+def cache_init():
+    try:
+        os.makedirs(os.path.join(CACHE_DIR, "tiles"), exist_ok=True)
+        test = os.path.join(CACHE_DIR, ".write-test")
+        with open(test, "w") as f:
+            f.write("ok")
+        os.remove(test)
+        _cache["writable"] = True
+    except OSError:
+        _cache["writable"] = False
+    if _cache["writable"]:
+        threading.Thread(target=_cache_scan, daemon=True).start()
+
+
+def get_tile(z, x, y):
+    """Returns PNG bytes from the cache or OpenStreetMap, or None."""
+    path = os.path.join(CACHE_DIR, "tiles", str(z), str(x), "%d.png" % y)
+    try:
+        age_days = (time.time() - os.path.getmtime(path)) / 86400
+        with open(path, "rb") as f:
+            cached = f.read()
+    except OSError:
+        cached, age_days = None, None
+    if cached is not None and age_days < TILE_REFRESH_DAYS:
+        return cached
+    try:
+        data = _fetch(TILE_URL % (z, x, y))
+    except (urllib.error.URLError, OSError, ValueError):
+        return cached   # offline: an old tile beats no tile
+    if _save(path, data):
+        with _cache["lock"]:
+            if cached is None:
+                _cache["tiles"] += 1
+                _cache["bytes"] += len(data)
+            _cache["writes"] += 1
+            prune = _cache["writes"] % 500 == 0 or _cache["bytes"] > CACHE_MAX_MB * 1024 * 1024
+        if prune:
+            threading.Thread(target=_cache_scan, daemon=True).start()
+    return data
+
+
+def get_lib(name):
+    src, ctype = LIBS[name]
+    path = os.path.join(CACHE_DIR, "lib", "1.9.4-" + name)
+    try:
+        with open(path, "rb") as f:
+            return f.read(), ctype
+    except OSError:
+        pass
+    try:
+        data = _fetch(src)
+    except (urllib.error.URLError, OSError, ValueError):
+        return None, ctype
+    _save(path, data)
+    return data, ctype
+
+
+def cache_info():
+    with _cache["lock"]:
+        return {"saving": _cache["writable"], "tiles": _cache["tiles"],
+                "mb": round(_cache["bytes"] / 1048576, 1), "max_mb": CACHE_MAX_MB}
 
 
 # ---------------------------------------------------------------- home --------
@@ -564,8 +695,8 @@ MAP_PAGE = r"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SkyHarbor map</title>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<link rel="stylesheet" href="lib/leaflet.css">
+<script src="lib/leaflet.js"></script>
 <style>
 :root{--bg:#14181d;--card:#1f252c;--txt:#e8ecf0;--dim:#93a0ad;
 --adsb:#4ea3ff;--uat:#e0a020;--ship:#2fc4a8;--fixed:#b48cff;--red:#d9443a}
@@ -594,6 +725,7 @@ border-radius:12px;padding:10px 14px;font-size:14px;min-width:190px;box-shadow:0
 .lbl{position:absolute;left:22px;top:3px;white-space:nowrap;font-size:11px;font-weight:600;
 color:var(--txt);text-shadow:0 0 3px #000,0 0 3px #000}
 .uatlbl{color:var(--uat)}
+.cachel{color:var(--dim);font-size:12px;padding-top:6px;border-top:1px solid #2c343d;margin-top:4px}
 .leaflet-container a{color:#7cc4ff}
 </style></head><body>
 <header><h1>SkyHarbor <span class="ver">__VERSION__</span></h1>
@@ -606,11 +738,13 @@ color:var(--txt);text-shadow:0 0 3px #000,0 0 3px #000}
  <label><input type="checkbox" id="tship" checked><span class="sw" style="background:var(--ship)"></span>Ships<span class="n" id="nship">0</span></label>
  <label><input type="checkbox" id="tfixed"><span class="sw" style="background:var(--fixed)"></span>Buoys &amp; base stations<span class="n" id="nfixed">0</span></label>
  <label><input type="checkbox" id="tlbl" checked>Labels</label>
+ <div id="cache" class="cachel"></div>
 </div>
 <script>
 const map = L.map('map', {zoomControl:true, worldCopyJump:true}).setView([47.6,-122.6], 9);
-// OpenStreetMap's standard map (no key needed), darkened in CSS to match SkyHarbor
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+// OpenStreetMap's standard map (no key needed) through the Pi's tile cache,
+// darkened in CSS to match SkyHarbor
+L.tileLayer('tiles/{z}/{x}/{y}.png', {
   maxZoom: 19,
   attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
 const layers = {a1090:L.layerGroup().addTo(map), uat:L.layerGroup().addTo(map),
@@ -696,6 +830,10 @@ function render(j) {
   document.getElementById('nuat').textContent = nuat;
   document.getElementById('nship').textContent = nship;
   document.getElementById('nfixed').textContent = nfixed;
+  const c = j.cache;
+  document.getElementById('cache').textContent = !c ? '' : c.saving
+    ? `Map saved on Pi: ${c.tiles.toLocaleString()} tiles, ${c.mb} MB`
+    : 'Map not saved on Pi (cache folder not writable)';
 }
 async function tick() {
   try { const r = await fetch('map.json', {cache:'no-store'});
@@ -720,6 +858,21 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.split("?")[0] == "/home":
             body = HOME_PAGE.replace("__VERSION__", VERSION).encode()
             ctype = "text/html; charset=utf-8"
+        elif self.path.startswith("/tiles/"):
+            self.send_tile()
+            return
+        elif self.path.split("?")[0] in ("/lib/leaflet.js", "/lib/leaflet.css"):
+            body, ctype = get_lib(self.path.split("?")[0][5:])
+            if body is None:
+                self.send_error(503, "Map software not cached yet and the Pi can't reach the internet")
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "max-age=86400")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         elif self.path.split("?")[0] == "/map":
             body = MAP_PAGE.replace("__VERSION__", VERSION).encode()
             ctype = "text/html; charset=utf-8"
@@ -736,11 +889,32 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def send_tile(self):
+        try:
+            z, x, y = self.path.split("?")[0][len("/tiles/"):].removesuffix(".png").split("/")
+            z, x, y = int(z), int(x), int(y)
+            if not (0 <= z <= 19 and 0 <= x < 2 ** z and 0 <= y < 2 ** z):
+                raise ValueError
+        except ValueError:
+            self.send_error(404)
+            return
+        data = get_tile(z, x, y)
+        if data is None:
+            self.send_error(504, "Tile not cached and the Pi can't reach OpenStreetMap")
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "image/png")
+        self.send_header("Cache-Control", "max-age=604800")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def log_message(self, *args):
         pass
 
 
 if __name__ == "__main__":
+    cache_init()
     for d in DONGLES:
         threading.Thread(target=listen, args=(d,), daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
