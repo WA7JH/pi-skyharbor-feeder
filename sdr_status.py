@@ -4,7 +4,8 @@
 Part of Pi SkyHarbor Feeder: https://github.com/WA7JH/pi-skyharbor-feeder
 
 Open http://<pi-address>:8095 on a phone. Refreshes every 2 seconds.
-The combined aircraft and ship map is at http://<pi-address>:8095/map.
+The combined aircraft and ship map is at http://<pi-address>:8095/map,
+and the home page listing every local page is at http://<pi-address>:8095/home.
 Uses only the Python standard library.
 """
 import collections
@@ -19,7 +20,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = 8095
-VERSION = "1.2.1"
+VERSION = "1.3.0"
 
 # One entry per dongle, matched by the serial number written to its EEPROM.
 # The installer writes /opt/sdr-status/dongles.json; these are the defaults.
@@ -290,6 +291,194 @@ def map_data():
             "station": _station["v"], "aircraft": map_aircraft(), "ships": map_ships()}
 
 
+# ---------------------------------------------------------------- home --------
+# Every page and data port a SkyHarbor Pi can offer. Each is checked live. An item
+# is listed when its software is installed (the "installed" file exists) or when it
+# answers; listed items that don't answer get a red dot.
+PAGES = [
+    {"id": "status", "title": "SkyHarbor status", "desc": "Which radio is which, live message counts",
+     "port": 8095, "path": "/", "self": True},
+    {"id": "map", "title": "SkyHarbor map", "desc": "Aircraft (1090 and UAT) and ships on one map",
+     "port": 8095, "path": "/map", "self": True},
+    {"id": "skyaware", "title": "SkyAware 1090", "desc": "FlightAware's aircraft map for 1090 MHz",
+     "port": 80, "path": "/skyaware/", "installed": "/etc/default/dump1090-fa"},
+    {"id": "skyaware978", "title": "SkyAware 978 (UAT)", "desc": "FlightAware's aircraft map for 978 MHz",
+     "port": 80, "path": "/skyaware978/", "installed": "/etc/default/dump978-fa"},
+    {"id": "tar1090", "title": "ADS-B Exchange map", "desc": "tar1090 aircraft map",
+     "port": 80, "path": "/adsbx/", "installed": None},
+    {"id": "fr24", "title": "Flightradar24 feeder", "desc": "fr24feed status and settings",
+     "port": 8754, "path": "/", "installed": "/etc/fr24feed.ini"},
+    {"id": "ais", "title": "AIS-catcher ships", "desc": "Ship map, vessel list and statistics",
+     "port": 8100, "path": "/", "installed": "/etc/AIS-catcher/config.json"},
+]
+FEEDS = [
+    {"title": "Aircraft, BaseStation / SBS", "port": 30003, "use": "Studio, Virtual Radar Server, PlanePlotter",
+     "installed": "/etc/default/dump1090-fa"},
+    {"title": "Aircraft, Beast binary", "port": 30005, "use": "other ADS-B decoders and feeders",
+     "installed": "/etc/default/dump1090-fa"},
+    {"title": "UAT 978, raw", "port": 30978, "use": "FR24 UAT feeder, ADS-B Exchange",
+     "installed": "/etc/default/dump978-fa"},
+    {"title": "UAT 978, JSON", "port": 30979, "use": "apps that read dump978 JSON",
+     "installed": "/etc/default/dump978-fa"},
+    {"title": "Ships, NMEA", "port": 10110, "use": "Studio, OpenCPN, other chart plotters",
+     "installed": "/etc/AIS-catcher/config.json"},
+]
+NETWORKS = [
+    {"title": "FlightAware", "url": "https://www.flightaware.com/adsb/stats/", "proc": "piaware",
+     "installed": "/usr/bin/piaware"},
+    {"title": "ADS-B Exchange", "url": "https://www.adsbexchange.com/myip/", "proc": "feed-adsbx",
+     "installed": "/etc/default/adsbexchange"},
+    {"title": "Flightradar24", "url": "https://www.flightradar24.com/account/data-sharing", "proc": "fr24feed",
+     "installed": "/etc/fr24feed.ini"},
+    {"title": "aiscatcher.org", "url": "https://www.aiscatcher.org/", "proc": "AIS-catcher",
+     "installed": "/etc/AIS-catcher/config.json"},
+]
+_home_cache = {"t": 0.0, "data": None}
+
+
+def _tcp_up(port):
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=1.5):
+            return True
+    except OSError:
+        return False
+
+
+def _http_up(port, path):
+    try:
+        req = urllib.request.Request("http://127.0.0.1:%d%s" % (port, path), method="GET")
+        with urllib.request.urlopen(req, timeout=2) as r:
+            return r.status < 400
+    except Exception:
+        return False
+
+
+def _procs():
+    names = set()
+    for c in glob.glob("/proc/[0-9]*/comm"):
+        names.add(read(c))
+    return names
+
+
+def home_data():
+    now = time.time()
+    if _home_cache["data"] and now - _home_cache["t"] < 10:
+        return _home_cache["data"]
+    results = {}
+
+    def check(key, fn, *args):
+        results[key] = fn(*args)
+
+    threads = []
+    for p in PAGES:
+        if not p.get("self"):
+            threads.append(threading.Thread(target=check, args=("p" + p["id"], _http_up, p["port"], p["path"])))
+    for f in FEEDS:
+        threads.append(threading.Thread(target=check, args=("f%d" % f["port"], _tcp_up, f["port"])))
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    procs = _procs()
+
+    def listed(item, up):
+        return up or item.get("self") or bool(item.get("installed") and os.path.exists(item["installed"]))
+
+    pages = []
+    for p in PAGES:
+        up = True if p.get("self") else results.get("p" + p["id"], False)
+        if listed(p, up):
+            pages.append({"title": p["title"], "desc": p["desc"], "port": p["port"], "path": p["path"], "up": up})
+    feeds = []
+    for f in FEEDS:
+        up = results.get("f%d" % f["port"], False)
+        if listed(f, up):
+            feeds.append({"title": f["title"], "port": f["port"], "use": f["use"], "up": up})
+    nets = []
+    for n in NETWORKS:
+        up = n["proc"][:15] in procs   # /proc comm names are cut to 15 characters
+        if listed(n, up):
+            nets.append({"title": n["title"], "url": n["url"], "up": up})
+    data = {"host": socket.gethostname(), "time": time.strftime("%H:%M:%S"), "version": VERSION,
+            "pages": pages, "feeds": feeds, "networks": nets}
+    _home_cache.update(t=now, data=data)
+    return data
+
+
+HOME_PAGE = r"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SkyHarbor</title>
+<style>
+:root{--bg:#14181d;--card:#1f252c;--txt:#e8ecf0;--dim:#93a0ad;
+--green:#2fb35a;--red:#d9443a;--link:#7cc4ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);
+font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:14px 16px 4px;display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+h1{font-size:20px;margin:0}
+.ver{font-size:13px;color:var(--dim);font-weight:400}
+#meta{color:var(--dim);font-size:13px}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:1px;color:var(--dim);margin:22px 16px 8px;font-weight:600}
+.grid{padding:0 12px;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+a.card{display:block;background:var(--card);border-radius:12px;padding:14px 16px;color:var(--txt);
+text-decoration:none;border:2px solid transparent}
+a.card:hover{border-color:#3a4654}
+a.card.down{opacity:.55}
+.t{font-size:18px;font-weight:700;display:flex;align-items:center;gap:8px}
+.d{color:var(--dim);font-size:14px;margin-top:4px}
+.u{color:var(--link);font-size:13px;margin-top:8px;font-family:ui-monospace,Consolas,monospace;word-break:break-all}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--green);flex:none}
+.down .dot,.dot.down{background:var(--red)}
+.list{margin:0 12px;background:var(--card);border-radius:12px;overflow:hidden}
+.item{display:flex;align-items:center;gap:10px;padding:11px 16px;border-top:1px solid #2c343d;font-size:15px}
+.item:first-child{border-top:none}
+.item .grow{flex:1}
+.item .sub{color:var(--dim);font-size:13px}
+.mono{font-family:ui-monospace,Consolas,monospace;color:var(--link)}
+.item a{color:var(--link);text-decoration:none;font-weight:600}
+footer{padding:22px 16px 20px;color:var(--dim);font-size:12px}
+#err{display:none;margin:12px;padding:12px;border-radius:8px;background:var(--red);color:#fff;font-weight:700}
+</style></head><body>
+<header><h1>SkyHarbor <span class="ver">__VERSION__</span></h1><span id="meta"></span></header>
+<div id="err">Lost contact with the Pi - retrying...</div>
+<h2>Pages</h2>
+<div class="grid" id="pages"></div>
+<h2 id="feedsh">Data feeds for other apps</h2>
+<div class="list" id="feeds"></div>
+<h2 id="netsh">Your networks</h2>
+<div class="list" id="nets"></div>
+<footer>Pi SkyHarbor Feeder · Imagined by WA7JH · Built by Claude</footer>
+<script>
+const host = location.hostname;
+function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function url(p){return 'http://' + host + (p.port === 80 ? '' : ':' + p.port) + p.path}
+function render(j){
+ document.getElementById('meta').textContent = j.host + ' · ' + j.time;
+ document.getElementById('pages').innerHTML = j.pages.map(p => `<a class="card${p.up?'':' down'}" href="${esc(url(p))}">
+   <div class="t"><span class="dot"></span>${esc(p.title)}</div>
+   <div class="d">${esc(p.desc)}${p.up?'':' · not responding'}</div>
+   <div class="u">${esc(url(p).replace('http://',''))}</div></a>`).join('');
+ document.getElementById('feedsh').style.display = j.feeds.length ? '' : 'none';
+ document.getElementById('feeds').style.display = j.feeds.length ? '' : 'none';
+ document.getElementById('feeds').innerHTML = j.feeds.map(f => `<div class="item"><span class="dot${f.up?'':' down'}"></span>
+   <div class="grow">${esc(f.title)}<div class="sub">${esc(f.use)}${f.up?'':' · not responding'}</div></div>
+   <span class="mono">${esc(host)}:${f.port}</span></div>`).join('');
+ document.getElementById('netsh').style.display = j.networks.length ? '' : 'none';
+ document.getElementById('nets').style.display = j.networks.length ? '' : 'none';
+ document.getElementById('nets').innerHTML = j.networks.map(n => `<div class="item"><span class="dot${n.up?'':' down'}"></span>
+   <div class="grow">${esc(n.title)}<div class="sub">${n.up?'feeder running':'feeder not running'}</div></div>
+   <a href="${esc(n.url)}" target="_blank" rel="noopener">Stats &rarr;</a></div>`).join('');
+}
+async function tick(){
+ try{const r=await fetch('home.json',{cache:'no-store'});
+  render(await r.json());document.getElementById('err').style.display='none'}
+ catch(e){document.getElementById('err').style.display='block'}
+}
+tick();setInterval(tick,10000);
+</script></body></html>"""
+
+
 PAGE = r"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -328,7 +517,7 @@ border-top:1px solid #2c343d;font-size:15px}
 #others{padding:0 16px 16px;color:var(--amber)}
 #err{display:none;margin:12px;padding:12px;border-radius:8px;background:var(--red);color:#fff;font-weight:700}
 </style></head><body>
-<header><h1>SkyHarbor <span class="ver">__VERSION__</span></h1><span><a class="nav" href="map">Map &rarr;</a> <span id="meta"></span></span></header>
+<header><h1>SkyHarbor <span class="ver">__VERSION__</span></h1><span><a class="nav" href="home">Home</a><a class="nav" href="map">Map</a> <span id="meta"></span></span></header>
 <div id="err">Lost contact with the Pi - retrying...</div>
 <main id="cards"></main>
 <div id="others"></div>
@@ -408,7 +597,7 @@ color:var(--txt);text-shadow:0 0 3px #000,0 0 3px #000}
 .leaflet-container a{color:#7cc4ff}
 </style></head><body>
 <header><h1>SkyHarbor <span class="ver">__VERSION__</span></h1>
-<span><a class="nav" href="./">&larr; Status</a> <span id="meta"></span></span></header>
+<span><a class="nav" href="home">Home</a><a class="nav" href="./">Status</a> <span id="meta"></span></span></header>
 <div id="map"></div>
 <div id="err">Lost contact with the Pi - retrying...</div>
 <div id="legend">
@@ -525,6 +714,12 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.startswith("/map.json"):
             body = json.dumps(map_data()).encode()
             ctype = "application/json"
+        elif self.path.startswith("/home.json"):
+            body = json.dumps(home_data()).encode()
+            ctype = "application/json"
+        elif self.path.split("?")[0] == "/home":
+            body = HOME_PAGE.replace("__VERSION__", VERSION).encode()
+            ctype = "text/html; charset=utf-8"
         elif self.path.split("?")[0] == "/map":
             body = MAP_PAGE.replace("__VERSION__", VERSION).encode()
             ctype = "text/html; charset=utf-8"
