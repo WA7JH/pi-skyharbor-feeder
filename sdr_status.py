@@ -19,7 +19,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = 8095
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 
 # One entry per dongle, matched by the serial number written to its EEPROM.
 # The installer writes /opt/sdr-status/dongles.json; these are the defaults.
@@ -390,6 +390,7 @@ h1{font-size:20px;margin:0}
 .nav{color:#7cc4ff;text-decoration:none;font-size:15px;font-weight:600;margin-right:10px}
 #meta{color:var(--dim);font-size:13px}
 #map{flex:1;background:#0e1114}
+.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.5)}
 #legend{position:absolute;z-index:1000;right:10px;bottom:24px;background:rgba(31,37,44,.94);
 border-radius:12px;padding:10px 14px;font-size:14px;min-width:190px;box-shadow:0 2px 10px rgba(0,0,0,.5)}
 #legend label{display:flex;align-items:center;gap:8px;padding:4px 0;cursor:pointer}
@@ -419,9 +420,10 @@ color:var(--txt);text-shadow:0 0 3px #000,0 0 3px #000}
 </div>
 <script>
 const map = L.map('map', {zoomControl:true, worldCopyJump:true}).setView([47.6,-122.6], 9);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-  maxZoom: 18, subdomains:'abcd',
-  attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'}).addTo(map);
+// OpenStreetMap's standard map (no key needed), darkened in CSS to match SkyHarbor
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
 const layers = {a1090:L.layerGroup().addTo(map), uat:L.layerGroup().addTo(map),
   ship:L.layerGroup().addTo(map), fixed:L.layerGroup()};
 const toggles = {t1090:'a1090', tuat:'uat', tship:'ship', tfixed:'fixed'};

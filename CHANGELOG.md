@@ -2,6 +2,10 @@
 
 All notable changes to Pi SkyHarbor Feeder (formerly pi-sdr-feeder). Newest first.
 
+## 1.2.1 — 2026-12-05
+
+- SkyHarbor map: the background map now comes from OpenStreetMap, darkened to match. CARTO's dark map, used in 1.2.0, started requiring an API key and showed "API KEY REQUIRED" instead of streets.
+
 ## 1.2.0 — 2026-12-05
 
 - New **SkyHarbor map** at `http://PI:8095/map`: 1090 MHz aircraft, 978 MHz UAT aircraft (marked "UAT") and AIS ships on one dark map, refreshed every 2 seconds. Tap anything for details and links out; checkboxes toggle each layer. Buoys and AIS base stations are a separate layer, off by default.
