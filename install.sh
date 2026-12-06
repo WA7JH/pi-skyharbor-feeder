@@ -17,7 +17,7 @@
 # =============================================================================
 set -u
 
-SKYHARBOR_VERSION=1.3.0
+SKYHARBOR_VERSION=1.4.0
 
 LOG=/var/log/pi-sdr-feeder.log
 STATE=/etc/pi-sdr-feeder.conf
@@ -333,6 +333,8 @@ After=network.target
 [Service]
 ExecStart=/usr/bin/python3 /opt/sdr-status/sdr_status.py
 DynamicUser=yes
+# /var/cache/sdr-status: the Pi's saved copy of the SkyHarbor map
+CacheDirectory=sdr-status
 Restart=always
 RestartSec=5
 

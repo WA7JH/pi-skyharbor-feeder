@@ -118,7 +118,9 @@ Tap **Map** on the status page, or open `http://PI:8095/map`. One map shows ever
 - **Teal arrows and dots:** ships (arrows are moving, dots are stopped or moored).
 - **Purple diamonds:** buoys and AIS base stations (off by default).
 
-Tap any plane or ship for details and links to ADS-B Exchange, FlightAware or MarineTraffic. The checkboxes hide or show each kind, and your phone remembers your choice. The map only reads what your decoders already publish, so it doesn't change anything you feed. Your phone or computer needs internet access to draw the background map.
+Tap any plane or ship for details and links to ADS-B Exchange, FlightAware or MarineTraffic. The checkboxes hide or show each kind, and your phone remembers your choice. The map only reads what your decoders already publish, so it doesn't change anything you feed.
+
+**The map works without internet.** The Pi saves the map software and every piece of background map anyone looks at (in `/var/cache/sdr-status`, up to 500 MB, oldest removed first). After an area has been viewed once, it shows up even if your internet is down, and phones only need to reach the Pi. The legend shows how much is saved. Saved map pieces are refreshed after 30 days when the internet is available.
 
 ---
 

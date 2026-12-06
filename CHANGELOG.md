@@ -2,6 +2,12 @@
 
 All notable changes to Pi SkyHarbor Feeder (formerly pi-sdr-feeder). Newest first.
 
+## 1.4.0 — 2026-12-05
+
+- SkyHarbor map: **saved on the Pi.** The Pi keeps its own copy of the map software (Leaflet) and of every OpenStreetMap background tile anyone views, in `/var/cache/sdr-status` (capped at 500 MB, oldest removed first; tiles refreshed after 30 days). Areas viewed once keep working when the internet is down, and phones and PCs only need to reach the Pi. The map legend shows how much is saved.
+- Tiles are fetched one at a time as they're viewed, never bulk-downloaded, with a User-Agent that identifies SkyHarbor, per OpenStreetMap's tile usage policy.
+- Installer: the status service gets a cache folder (`CacheDirectory=sdr-status`).
+
 ## 1.3.0 — 2026-12-05
 
 - New **SkyHarbor home page** at `http://PI/` (also `http://PI:8095/home`). It lists every local page (status, SkyHarbor map, SkyAware 1090 and 978, Flightradar24 feeder, AIS-catcher), the data ports other apps connect to, and a stats link for each network you feed. A green or red dot shows whether each one is answering, checked every 10 seconds. Items only appear when that software is installed.
