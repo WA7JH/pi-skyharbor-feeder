@@ -4,6 +4,7 @@
 Part of Pi SkyHarbor Feeder: https://github.com/WA7JH/pi-skyharbor-feeder
 
 Open http://<pi-address>:8095 on a phone. Refreshes every 2 seconds.
+The combined aircraft and ship map is at http://<pi-address>:8095/map.
 Uses only the Python standard library.
 """
 import collections
@@ -14,10 +15,11 @@ import socket
 import subprocess
 import threading
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = 8095
-VERSION = "1.1.2"
+VERSION = "1.2.0"
 
 # One entry per dongle, matched by the serial number written to its EEPROM.
 # The installer writes /opt/sdr-status/dongles.json; these are the defaults.
@@ -168,6 +170,126 @@ def status():
             "dongles": cards, "others": others}
 
 
+# ---------------------------------------------------------------- map ---------
+# The map reads what the decoders already publish; it changes nothing in them.
+AIS_WEB = "http://127.0.0.1:8100"   # AIS-catcher's built-in web server
+_ships_cache = {"t": 0.0, "ok": 0.0, "data": []}
+
+
+def _load_json(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def map_aircraft():
+    out = []
+    for d in DONGLES:
+        path = d.get("aircraft_json")
+        if not path:
+            continue
+        j = _load_json(path) or {}
+        src = "UAT" if is_uat(d) else "1090"
+        for a in j.get("aircraft", []):
+            if "lat" not in a or "lon" not in a or a.get("seen_pos", 0) > 60:
+                continue
+            alt = a.get("alt_baro", a.get("alt_geom"))
+            out.append({"hex": a.get("hex", ""), "flight": (a.get("flight") or "").strip(),
+                        "lat": a["lat"], "lon": a["lon"], "alt": alt,
+                        "gs": a.get("gs"), "track": a.get("track"),
+                        "squawk": a.get("squawk"), "seen": a.get("seen"), "src": src})
+    return out
+
+
+NAV_STATUS = ["Under way (engine)", "At anchor", "Not under command", "Restricted manoeuvrability",
+              "Constrained by draught", "Moored", "Aground", "Fishing", "Under way (sailing)",
+              "", "", "Towing astern", "Pushing ahead / towing", "", "AIS-SART", ""]
+
+
+def ship_kind(mmsi, shiptype):
+    m = str(mmsi).zfill(9)
+    if m.startswith("00"):
+        return "Base station"
+    if m.startswith("99"):
+        return "Aid to navigation"
+    if m.startswith("111"):
+        return "SAR aircraft"
+    t = shiptype or 0
+    if t == 30: return "Fishing"
+    if t in (31, 32, 52): return "Tug / towing"
+    if t == 35: return "Military"
+    if t == 36: return "Sailing"
+    if t == 37: return "Pleasure craft"
+    if t == 50: return "Pilot"
+    if t == 51: return "Search and rescue"
+    if t == 55: return "Law enforcement"
+    if 40 <= t <= 49: return "High-speed craft"
+    if 60 <= t <= 69: return "Passenger"
+    if 70 <= t <= 79: return "Cargo"
+    if 80 <= t <= 89: return "Tanker"
+    return "Vessel"
+
+
+def map_ships():
+    """Ships from AIS-catcher's /api/ships_array.json, cached for 5 seconds."""
+    if not any(d.get("service") == "ais-catcher" for d in DONGLES):
+        return []
+    now = time.time()
+    if now - _ships_cache["t"] < 5:
+        return _ships_cache["data"]
+    ships = []
+    try:
+        with urllib.request.urlopen(AIS_WEB + "/api/ships_array.json", timeout=3) as r:
+            j = json.load(r)
+        static = {row[0]: row for row in j.get("static", []) if row}
+        # dynamic row: mmsi, lat, lon, distance, heading, cog, speed, turn, status, age ...
+        for row in j.get("dynamic", []):
+            if len(row) < 10 or row[1] is None or row[2] is None:
+                continue
+            st = static.get(row[0], [])
+            g = lambda i: st[i] if len(st) > i else None
+            status = row[8] if isinstance(row[8], int) else 15
+            ships.append({"mmsi": row[0], "lat": row[1], "lon": row[2],
+                          "heading": row[4], "cog": row[5], "sog": row[6],
+                          "status": NAV_STATUS[status] if 0 <= status < 16 else "",
+                          "age": row[9], "name": (g(1) or "").strip(),
+                          "callsign": (g(2) or "").strip(), "dest": (g(3) or "").strip(),
+                          "kind": ship_kind(row[0], g(4))})
+        _ships_cache["ok"] = now
+    except Exception:
+        # keep showing the last good list for 2 minutes if AIS-catcher hiccups
+        ships = _ships_cache["data"] if now - _ships_cache["ok"] < 120 else []
+    _ships_cache.update(t=now, data=ships)
+    return ships
+
+
+def station():
+    r = _load_json("/run/dump1090-fa/receiver.json") or {}
+    if "lat" in r and "lon" in r:
+        return {"lat": r["lat"], "lon": r["lon"]}
+    try:
+        with urllib.request.urlopen(AIS_WEB + "/api/ships_array.json", timeout=3) as resp:
+            st = json.load(resp).get("station") or {}
+        if "lat" in st:
+            return {"lat": st["lat"], "lon": st["lon"]}
+    except Exception:
+        pass
+    return None
+
+
+_station = {"v": None, "t": 0.0}
+
+
+def map_data():
+    now = time.time()
+    if _station["v"] is None and now - _station["t"] > 60:
+        _station.update(v=station(), t=now)
+    return {"time": time.strftime("%H:%M:%S"), "host": socket.gethostname(),
+            "station": _station["v"], "aircraft": map_aircraft(), "ships": map_ships()}
+
+
 PAGE = r"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -183,6 +305,7 @@ h1{font-size:20px;margin:0}
 .ver{font-size:13px;color:var(--dim);font-weight:400}
 footer{padding:0 16px 20px;color:var(--dim);font-size:12px}
 #meta{color:var(--dim);font-size:13px}
+.nav{color:#7cc4ff;text-decoration:none;font-size:15px;font-weight:600;margin-right:10px}
 main{padding:8px 12px 24px;display:grid;gap:12px;
 grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
 .card{background:var(--card);border-radius:12px;overflow:hidden;border:2px solid transparent}
@@ -205,7 +328,7 @@ border-top:1px solid #2c343d;font-size:15px}
 #others{padding:0 16px 16px;color:var(--amber)}
 #err{display:none;margin:12px;padding:12px;border-radius:8px;background:var(--red);color:#fff;font-weight:700}
 </style></head><body>
-<header><h1>SkyHarbor <span class="ver">__VERSION__</span></h1><span id="meta"></span></header>
+<header><h1>SkyHarbor <span class="ver">__VERSION__</span></h1><span><a class="nav" href="map">Map &rarr;</a> <span id="meta"></span></span></header>
 <div id="err">Lost contact with the Pi - retrying...</div>
 <main id="cards"></main>
 <div id="others"></div>
@@ -248,11 +371,161 @@ tick();setInterval(tick,2000);
 </script></body></html>"""
 
 
+MAP_PAGE = r"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SkyHarbor map</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+:root{--bg:#14181d;--card:#1f252c;--txt:#e8ecf0;--dim:#93a0ad;
+--adsb:#4ea3ff;--uat:#e0a020;--ship:#2fc4a8;--fixed:#b48cff;--red:#d9443a}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--txt);
+font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{display:flex;flex-direction:column}
+header{padding:10px 16px;display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+h1{font-size:20px;margin:0}
+.ver{font-size:13px;color:var(--dim);font-weight:400}
+.nav{color:#7cc4ff;text-decoration:none;font-size:15px;font-weight:600;margin-right:10px}
+#meta{color:var(--dim);font-size:13px}
+#map{flex:1;background:#0e1114}
+#legend{position:absolute;z-index:1000;right:10px;bottom:24px;background:rgba(31,37,44,.94);
+border-radius:12px;padding:10px 14px;font-size:14px;min-width:190px;box-shadow:0 2px 10px rgba(0,0,0,.5)}
+#legend label{display:flex;align-items:center;gap:8px;padding:4px 0;cursor:pointer}
+#legend .n{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--dim)}
+.sw{width:12px;height:12px;border-radius:3px;display:inline-block}
+#err{display:none;position:absolute;z-index:1001;left:10px;top:60px;padding:10px;border-radius:8px;background:var(--red);color:#fff;font-weight:700}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--card);color:var(--txt)}
+.leaflet-popup-content{margin:10px 14px;font-size:14px;line-height:1.45}
+.pt{font-size:16px;font-weight:700}.pd{color:var(--dim)}
+.tag{display:inline-block;font-size:11px;font-weight:700;border-radius:4px;padding:1px 5px;margin-left:6px;color:#111}
+.ico{background:none;border:none}
+.lbl{position:absolute;left:22px;top:3px;white-space:nowrap;font-size:11px;font-weight:600;
+color:var(--txt);text-shadow:0 0 3px #000,0 0 3px #000}
+.uatlbl{color:var(--uat)}
+.leaflet-container a{color:#7cc4ff}
+</style></head><body>
+<header><h1>SkyHarbor <span class="ver">__VERSION__</span></h1>
+<span><a class="nav" href="./">&larr; Status</a> <span id="meta"></span></span></header>
+<div id="map"></div>
+<div id="err">Lost contact with the Pi - retrying...</div>
+<div id="legend">
+ <label><input type="checkbox" id="t1090" checked><span class="sw" style="background:var(--adsb)"></span>Aircraft 1090<span class="n" id="n1090">0</span></label>
+ <label><input type="checkbox" id="tuat" checked><span class="sw" style="background:var(--uat)"></span>Aircraft UAT 978<span class="n" id="nuat">0</span></label>
+ <label><input type="checkbox" id="tship" checked><span class="sw" style="background:var(--ship)"></span>Ships<span class="n" id="nship">0</span></label>
+ <label><input type="checkbox" id="tfixed"><span class="sw" style="background:var(--fixed)"></span>Buoys &amp; base stations<span class="n" id="nfixed">0</span></label>
+ <label><input type="checkbox" id="tlbl" checked>Labels</label>
+</div>
+<script>
+const map = L.map('map', {zoomControl:true, worldCopyJump:true}).setView([47.6,-122.6], 9);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  maxZoom: 18, subdomains:'abcd',
+  attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'}).addTo(map);
+const layers = {a1090:L.layerGroup().addTo(map), uat:L.layerGroup().addTo(map),
+  ship:L.layerGroup().addTo(map), fixed:L.layerGroup()};
+const toggles = {t1090:'a1090', tuat:'uat', tship:'ship', tfixed:'fixed'};
+for (const [id, k] of Object.entries(toggles)) {
+  const el = document.getElementById(id);
+  try { const v = localStorage.getItem('sh_'+id); if (v !== null) el.checked = v === '1'; } catch(e) {}
+  const apply = () => { el.checked ? layers[k].addTo(map) : map.removeLayer(layers[k]);
+    try { localStorage.setItem('sh_'+id, el.checked ? '1' : '0'); } catch(e) {} };
+  el.addEventListener('change', apply); apply();
+}
+const lblBox = document.getElementById('tlbl');
+lblBox.addEventListener('change', () => document.getElementById('map').classList.toggle('nolbl', !lblBox.checked));
+document.head.insertAdjacentHTML('beforeend','<style>.nolbl .lbl{display:none}</style>');
+
+function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+const PLANE = c => `<path d="M12 2 L13.6 9 L21 13 L21 14.6 L13.6 12.6 L13.2 18.4 L15.6 20.2 L15.6 21.6 L12 20.6 L8.4 21.6 L8.4 20.2 L10.8 18.4 L10.4 12.6 L3 14.6 L3 13 L10.4 9 Z" fill="${c}" stroke="#000" stroke-width=".8"/>`;
+const BOAT = c => `<path d="M12 2 L17 17 L12 14.5 L7 17 Z" fill="${c}" stroke="#000" stroke-width=".8"/>`;
+const STILL = c => `<circle cx="12" cy="12" r="5" fill="${c}" stroke="#000" stroke-width=".8"/>`;
+const FIXED = c => `<path d="M12 6 L18 12 L12 18 L6 12 Z" fill="${c}" stroke="#000" stroke-width=".8"/>`;
+function icon(shape, color, rot, label, lblClass) {
+  const svg = `<svg width="24" height="24" viewBox="0 0 24 24" style="transform:rotate(${rot||0}deg)">${shape(color)}</svg>`;
+  const lbl = label ? `<span class="lbl ${lblClass||''}">${esc(label)}</span>` : '';
+  return L.divIcon({className:'ico', html:`<div style="position:relative">${svg}${lbl}</div>`, iconSize:[24,24], iconAnchor:[12,12], popupAnchor:[0,-10]});
+}
+const fmt = (v, u) => v === null || v === undefined ? '-' : (typeof v === 'number' ? Math.round(v).toLocaleString() : esc(v)) + (u||'');
+function acPopup(a) {
+  const tag = a.src === 'UAT' ? '<span class="tag" style="background:var(--uat)">UAT</span>' : '<span class="tag" style="background:var(--adsb)">1090</span>';
+  return `<div class="pt">${esc(a.flight || a.hex.toUpperCase())}${tag}</div>
+   <div class="pd">ICAO ${esc(a.hex.toUpperCase())}${a.squawk?' · squawk '+esc(a.squawk):''}</div>
+   Altitude ${a.alt==='ground'?'on ground':fmt(a.alt,' ft')}<br>Speed ${fmt(a.gs,' kt')} · Track ${fmt(a.track,'°')}<br>
+   <a href="https://globe.adsbexchange.com/?icao=${esc(a.hex.replace('~',''))}" target="_blank" rel="noopener">ADS-B Exchange</a> ·
+   <a href="https://www.flightaware.com/live/modes/${esc(a.hex.replace('~',''))}/redirect" target="_blank" rel="noopener">FlightAware</a>`;
+}
+function shipPopup(s) {
+  return `<div class="pt">${esc(s.name || 'MMSI '+s.mmsi)}<span class="tag" style="background:${s.fixed?'var(--fixed)':'var(--ship)'}">AIS</span></div>
+   <div class="pd">${esc(s.kind)} · MMSI ${s.mmsi}${s.callsign?' · '+esc(s.callsign):''}</div>
+   ${s.fixed ? '' : `Speed ${s.sog==null?'-':s.sog.toFixed(1)+' kt'} · Course ${fmt(s.cog,'°')}<br>`}
+   ${s.status?esc(s.status)+'<br>':''}${s.dest?'Destination '+esc(s.dest)+'<br>':''}
+   <span class="pd">Heard ${s.age<60?s.age+' s':Math.round(s.age/60)+' min'} ago</span><br>
+   <a href="https://www.marinetraffic.com/en/ais/details/ships/mmsi:${s.mmsi}" target="_blank" rel="noopener">MarineTraffic</a>`;
+}
+// Keep one marker per object and move it, so open popups stay open.
+const markers = {};
+function upsert(key, layer, ll, ic, popup) {
+  let m = markers[key];
+  if (!m) { m = markers[key] = L.marker(ll, {icon: ic}).bindPopup(popup); m._layer = layer; layer.addLayer(m); }
+  else {
+    if (m._layer !== layer) { m._layer.removeLayer(m); layer.addLayer(m); m._layer = layer; }
+    m.setLatLng(ll); m.setIcon(ic); m.setPopupContent(popup);
+  }
+  m._seen = true;
+}
+let centred = false, home = null;
+function render(j) {
+  document.getElementById('meta').textContent = j.host + ' · ' + j.time;
+  if (j.station && !home) {
+    home = L.circleMarker([j.station.lat, j.station.lon], {radius:6, color:'#fff', weight:2, fillColor:'#d9443a', fillOpacity:1})
+      .bindPopup('<div class="pt">SkyHarbor station</div>').addTo(map);
+    if (!centred) { map.setView([j.station.lat, j.station.lon], 9); centred = true; }
+  }
+  for (const k in markers) markers[k]._seen = false;
+  let n1090 = 0, nuat = 0, nship = 0, nfixed = 0;
+  for (const a of j.aircraft) {
+    const uat = a.src === 'UAT';
+    uat ? nuat++ : n1090++;
+    const label = (a.flight || a.hex.toUpperCase()) + (uat ? ' UAT' : '');
+    upsert('a' + a.src + a.hex, uat ? layers.uat : layers.a1090, [a.lat, a.lon],
+      icon(PLANE, uat ? '#e0a020' : '#4ea3ff', a.track, label, uat ? 'uatlbl' : ''), acPopup(a));
+  }
+  for (const s of j.ships) {
+    s.fixed = s.kind === 'Base station' || s.kind === 'Aid to navigation';
+    s.fixed ? nfixed++ : nship++;
+    const moving = s.sog !== null && s.sog >= 0.5;
+    const shape = s.fixed ? FIXED : (moving ? BOAT : STILL);
+    const rot = moving ? (s.cog ?? s.heading ?? 0) : 0;
+    upsert('s' + s.mmsi, s.fixed ? layers.fixed : layers.ship, [s.lat, s.lon],
+      icon(shape, s.fixed ? '#b48cff' : '#2fc4a8', rot, s.name || (s.fixed ? '' : String(s.mmsi))), shipPopup(s));
+  }
+  for (const k in markers) if (!markers[k]._seen) { markers[k]._layer.removeLayer(markers[k]); delete markers[k]; }
+  document.getElementById('n1090').textContent = n1090;
+  document.getElementById('nuat').textContent = nuat;
+  document.getElementById('nship').textContent = nship;
+  document.getElementById('nfixed').textContent = nfixed;
+}
+async function tick() {
+  try { const r = await fetch('map.json', {cache:'no-store'});
+    render(await r.json()); document.getElementById('err').style.display = 'none'; }
+  catch(e) { document.getElementById('err').style.display = 'block'; }
+}
+tick(); setInterval(tick, 2000);
+</script></body></html>"""
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/status.json"):
             body = json.dumps(status()).encode()
             ctype = "application/json"
+        elif self.path.startswith("/map.json"):
+            body = json.dumps(map_data()).encode()
+            ctype = "application/json"
+        elif self.path.split("?")[0] == "/map":
+            body = MAP_PAGE.replace("__VERSION__", VERSION).encode()
+            ctype = "text/html; charset=utf-8"
         elif self.path in ("/", "/index.html"):
             body = PAGE.replace("__VERSION__", VERSION).encode()
             ctype = "text/html; charset=utf-8"

@@ -2,6 +2,12 @@
 
 All notable changes to Pi SkyHarbor Feeder (formerly pi-sdr-feeder). Newest first.
 
+## 1.2.0 — 2026-12-05
+
+- New **SkyHarbor map** at `http://PI:8095/map`: 1090 MHz aircraft, 978 MHz UAT aircraft (marked "UAT") and AIS ships on one dark map, refreshed every 2 seconds. Tap anything for details and links out; checkboxes toggle each layer. Buoys and AIS base stations are a separate layer, off by default.
+- Status page: "Map" link in the header.
+- Read-only: the map uses the decoders' existing aircraft files and AIS-catcher's built-in web server. Nothing you feed changes.
+
 ## 1.1.2 — 2026-12-05
 
 - Status page: header and browser tab back to "SkyHarbor" (reverts the 1.1.1 header change).

@@ -93,6 +93,7 @@ Replace `PI` with your Pi's address (shown at the end of the install):
 | Page | Address |
 |---|---|
 | **SkyHarbor status page**: which dongle is which, live message counts | `http://PI:8095` |
+| **SkyHarbor map**: aircraft (1090 and UAT 978) and ships together | `http://PI:8095/map` |
 | Aircraft map (SkyAware) | `http://PI/skyaware/` |
 | Flightradar24 feeder status | `http://PI:8754` |
 | Ship map | `http://PI:8100` |
@@ -106,6 +107,17 @@ Bookmark it on your phone before you go up on the roof.
 - **Green (RECEIVING):** plugged in and hearing traffic.
 - **Amber (no signal):** plugged in but hearing nothing. Check the antenna and cable.
 - **Red (UNPLUGGED):** that dongle isn't connected. Unplug a USB cable and its card turns red within 2 seconds, which shows you which stick is which.
+
+### The SkyHarbor map
+
+Tap **Map** on the status page, or open `http://PI:8095/map`. One map shows everything your Pi hears, updated every 2 seconds:
+
+- **Blue planes:** aircraft on 1090 MHz.
+- **Amber planes marked UAT:** aircraft on 978 MHz.
+- **Teal arrows and dots:** ships (arrows are moving, dots are stopped or moored).
+- **Purple diamonds:** buoys and AIS base stations (off by default).
+
+Tap any plane or ship for details and links to ADS-B Exchange, FlightAware or MarineTraffic. The checkboxes hide or show each kind, and your phone remembers your choice. The map only reads what your decoders already publish, so it doesn't change anything you feed. Your phone or computer needs internet access to draw the background map.
 
 ---
 
@@ -136,6 +148,7 @@ This project glues together other people's work:
 [fr24feed](https://www.flightradar24.com/share-your-data) (Flightradar24),
 [ADS-B Exchange feed client](https://www.adsbexchange.com/),
 [AIS-catcher](https://github.com/jvde-github/AIS-catcher) (jvde-github).
+The SkyHarbor map uses [Leaflet](https://leafletjs.com/) with map tiles from [CARTO](https://carto.com/) and [OpenStreetMap](https://www.openstreetmap.org/copyright).
 It downloads each one from its official source at install time. This project isn't affiliated with any of those networks.
 
 Pi SkyHarbor Feeder is an independent hobby project. It isn't affiliated with Phoenix Sky Harbor International Airport or with any of the tracking networks above.
