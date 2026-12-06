@@ -88,10 +88,11 @@ Feeding usually gets you perks such as a free FlightAware Enterprise account and
 
 ## Your local pages
 
-Replace `PI` with your Pi's address (shown at the end of the install):
+**Start at `http://PI/`**, the SkyHarbor home page. It lists every page and data port your Pi offers, with a green or red dot showing whether each one is answering, and links to your stats on each network. Replace `PI` with your Pi's address (shown at the end of the install).
 
 | Page | Address |
 |---|---|
+| **SkyHarbor home**: links to everything below | `http://PI/` (or `http://PI:8095/home`) |
 | **SkyHarbor status page**: which dongle is which, live message counts | `http://PI:8095` |
 | **SkyHarbor map**: aircraft (1090 and UAT 978) and ships together | `http://PI:8095/map` |
 | Aircraft map (SkyAware) | `http://PI/skyaware/` |

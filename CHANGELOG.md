@@ -2,6 +2,12 @@
 
 All notable changes to Pi SkyHarbor Feeder (formerly pi-sdr-feeder). Newest first.
 
+## 1.3.0 — 2026-12-05
+
+- New **SkyHarbor home page** at `http://PI/` (also `http://PI:8095/home`). It lists every local page (status, SkyHarbor map, SkyAware 1090 and 978, Flightradar24 feeder, AIS-catcher), the data ports other apps connect to, and a stats link for each network you feed. A green or red dot shows whether each one is answering, checked every 10 seconds. Items only appear when that software is installed.
+- Status page and map: "Home" link in the header.
+- Installer: puts the home page at `http://PI/` (it never replaces an `index.html` that isn't SkyHarbor's) and lists the home page and map in the setup summary.
+
 ## 1.2.1 — 2026-12-05
 
 - SkyHarbor map: the background map now comes from OpenStreetMap, darkened to match. CARTO's dark map, used in 1.2.0, started requiring an API key and showed "API KEY REQUIRED" instead of streets.

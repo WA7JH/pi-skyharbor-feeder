@@ -17,7 +17,7 @@
 # =============================================================================
 set -u
 
-SKYHARBOR_VERSION=1.1.0
+SKYHARBOR_VERSION=1.3.0
 
 LOG=/var/log/pi-sdr-feeder.log
 STATE=/etc/pi-sdr-feeder.conf
@@ -342,6 +342,17 @@ EOF
 systemctl daemon-reload
 systemctl enable sdr-status >/dev/null 2>&1; systemctl restart sdr-status
 ok "Status page on port 8095."
+# Home page at http://<pi>/ (lighttpd's web root comes with dump1090-fa). Never overwrite
+# someone else's index.html; only a missing one or an earlier SkyHarbor one.
+if [ -d /var/www/html ]; then
+  if [ ! -e /var/www/html/index.html ] || grep -q SkyHarbor /var/www/html/index.html; then
+    curl -fsSL -o /var/www/html/index.html \
+      https://raw.githubusercontent.com/WA7JH/pi-skyharbor-feeder/main/www/index.html \
+      && ok "Home page at http://<this Pi>/ (lists every local page)."
+  else
+    warn "/var/www/html/index.html already exists, so it was left alone. SkyHarbor home is on port 8095 at /home."
+  fi
+fi
 
 # ---- 7. summary ----------------------------------------------------------------
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')
@@ -350,7 +361,9 @@ SUMMARY=/root/pi-sdr-feeder-summary.txt
 echo "Pi SkyHarbor Feeder $SKYHARBOR_VERSION setup summary  ($(date))"
 echo
 echo "LOCAL PAGES (from any device on your network)"
+echo "  SkyHarbor home:  http://$IP/   (links to everything below)"
 echo "  SDR status:      http://$IP:8095"
+echo "  SkyHarbor map:   http://$IP:8095/map"
 [ "$DO_ADSB" = y ]  && echo "  Aircraft map:    http://$IP/skyaware/"
 [ "$DO_FR24" = y ]  && echo "  Flightradar24:   http://$IP:8754"
 [ "$DO_AIS" = y ]   && echo "  Ship map:        http://$IP:8100"
@@ -386,5 +399,6 @@ echo "Keep this file. It is saved at $SUMMARY"
 } | tee "$SUMMARY"
 echo
 say "Step 7 of 7: reboot"
-echo "  After the reboot, open http://$IP:8095 - each dongle should turn green within a minute."
+echo "  After the reboot, open http://$IP/ for the SkyHarbor home page. On the status page,"
+echo "  each dongle should turn green within a minute."
 if yesno "Reboot now?" y; then reboot; fi
