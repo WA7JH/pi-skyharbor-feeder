@@ -17,7 +17,7 @@
 # =============================================================================
 set -u
 
-VERSION=1.1.0
+SKYHARBOR_VERSION=1.1.0
 
 LOG=/var/log/pi-sdr-feeder.log
 STATE=/etc/pi-sdr-feeder.conf
@@ -52,11 +52,11 @@ run()   { echo "+ $*" >> "$LOG"; "$@" >> "$LOG" 2>&1; }
 # ---- 0. checks ---------------------------------------------------------------
 [ "$(id -u)" -eq 0 ] || { echo "Please run with sudo:  sudo bash install.sh"; exit 1; }
 touch "$LOG" 2>/dev/null || LOG=/tmp/pi-sdr-feeder.log
-echo "=== Pi SkyHarbor Feeder $VERSION $(date) ===" >> "$LOG"
+echo "=== Pi SkyHarbor Feeder $SKYHARBOR_VERSION $(date) ===" >> "$LOG"
 
 clear 2>/dev/null || true
 cat <<EOF
-${B}Pi SkyHarbor Feeder ${VERSION}${N}   (Imagined by WA7JH · Built by Claude)
+${B}Pi SkyHarbor Feeder ${SKYHARBOR_VERSION}${N}   (Imagined by WA7JH · Built by Claude)
 Turns this Raspberry Pi into a flight (ADS-B) and ship (AIS) feeder.
 
 You will need:
@@ -347,7 +347,7 @@ ok "Status page on port 8095."
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 SUMMARY=/root/pi-sdr-feeder-summary.txt
 {
-echo "Pi SkyHarbor Feeder $VERSION setup summary  ($(date))"
+echo "Pi SkyHarbor Feeder $SKYHARBOR_VERSION setup summary  ($(date))"
 echo
 echo "LOCAL PAGES (from any device on your network)"
 echo "  SDR status:      http://$IP:8095"
