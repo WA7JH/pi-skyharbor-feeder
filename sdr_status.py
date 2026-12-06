@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""SDR Status - shows which RTL-SDR dongles are plugged in and receiving.
+"""SkyHarbor status page - shows which RTL-SDR dongles are plugged in and receiving.
+
+Part of Pi SkyHarbor Feeder: https://github.com/WA7JH/pi-skyharbor-feeder
 
 Open http://<pi-address>:8095 on a phone. Refreshes every 2 seconds.
 Uses only the Python standard library.
@@ -15,6 +17,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = 8095
+VERSION = "1.1.0"
 
 # One entry per dongle, matched by the serial number written to its EEPROM.
 # The installer writes /opt/sdr-status/dongles.json; these are the defaults.
@@ -161,14 +164,14 @@ def status():
         cards.append(card)
     known = {d["serial"] for d in DONGLES}
     others = [{"serial": k or "(none)", **v} for k, v in usb.items() if k not in known]
-    return {"host": socket.gethostname(), "time": time.strftime("%H:%M:%S"),
+    return {"host": socket.gethostname(), "time": time.strftime("%H:%M:%S"), "version": VERSION,
             "dongles": cards, "others": others}
 
 
 PAGE = r"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SDR Status</title>
+<title>SkyHarbor status</title>
 <style>
 :root{--bg:#14181d;--card:#1f252c;--txt:#e8ecf0;--dim:#93a0ad;
 --green:#2fb35a;--amber:#e0a020;--red:#d9443a}
@@ -177,6 +180,8 @@ body{margin:0;background:var(--bg);color:var(--txt);
 font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 header{padding:14px 16px 4px;display:flex;justify-content:space-between;align-items:baseline}
 h1{font-size:20px;margin:0}
+.ver{font-size:13px;color:var(--dim);font-weight:400}
+footer{padding:0 16px 20px;color:var(--dim);font-size:12px}
 #meta{color:var(--dim);font-size:13px}
 main{padding:8px 12px 24px;display:grid;gap:12px;
 grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
@@ -200,10 +205,11 @@ border-top:1px solid #2c343d;font-size:15px}
 #others{padding:0 16px 16px;color:var(--amber)}
 #err{display:none;margin:12px;padding:12px;border-radius:8px;background:var(--red);color:#fff;font-weight:700}
 </style></head><body>
-<header><h1>SDR Status</h1><span id="meta"></span></header>
+<header><h1>SkyHarbor <span class="ver">__VERSION__</span></h1><span id="meta"></span></header>
 <div id="err">Lost contact with the Pi - retrying...</div>
 <main id="cards"></main>
 <div id="others"></div>
+<footer>Pi SkyHarbor Feeder · Imagined by WA7JH · Built by Claude</footer>
 <script>
 const prev = {};
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
@@ -248,7 +254,7 @@ class Handler(BaseHTTPRequestHandler):
             body = json.dumps(status()).encode()
             ctype = "application/json"
         elif self.path in ("/", "/index.html"):
-            body = PAGE.encode()
+            body = PAGE.replace("__VERSION__", VERSION).encode()
             ctype = "text/html; charset=utf-8"
         else:
             self.send_error(404)

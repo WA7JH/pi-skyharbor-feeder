@@ -1,6 +1,14 @@
 # Changelog
 
-All notable changes to pi-sdr-feeder. Newest first.
+All notable changes to Pi SkyHarbor Feeder (formerly pi-sdr-feeder). Newest first.
+
+## 1.1.0 — 2026-12-05
+
+- New name: **Pi SkyHarbor Feeder** (repository `WA7JH/pi-skyharbor-feeder`, formerly `pi-sdr-feeder`). Old links redirect to the new address.
+- Status page: "SkyHarbor" header with the version number, and a credit line.
+- Installer: shows the name and version on its welcome screen, in its log and in the setup summary.
+- README: credit line and a note that the project isn't affiliated with Phoenix Sky Harbor Airport or the tracking networks.
+- Existing installs keep working: settings, log and summary file locations are unchanged.
 
 ## 1.0.3 — 2026-12-05
 

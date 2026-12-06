@@ -1,4 +1,6 @@
-# pi-sdr-feeder
+# Pi SkyHarbor Feeder
+
+*Imagined by WA7JH · Built by Claude*
 
 **One command turns a Raspberry Pi into an aircraft and ship tracking station.**
 
@@ -53,7 +55,7 @@ ssh yourusername@raspberrypi.local
 ### 3. Run the installer
 
 ```
-curl -sSL -o install.sh https://raw.githubusercontent.com/WA7JH/pi-sdr-feeder/main/install.sh
+curl -sSL -o install.sh https://raw.githubusercontent.com/WA7JH/pi-skyharbor-feeder/main/install.sh
 sudo bash install.sh
 ```
 
@@ -90,14 +92,14 @@ Replace `PI` with your Pi's address (shown at the end of the install):
 
 | Page | Address |
 |---|---|
-| **SDR status**: which dongle is which, live message counts | `http://PI:8095` |
+| **SkyHarbor status page**: which dongle is which, live message counts | `http://PI:8095` |
 | Aircraft map (SkyAware) | `http://PI/skyaware/` |
 | Flightradar24 feeder status | `http://PI:8754` |
 | Ship map | `http://PI:8100` |
 | Ship data for OpenCPN etc. (NMEA over TCP) | `PI` port `10110` |
 | Aircraft data for other apps (BaseStation/SBS over TCP) | `PI` port `30003` |
 
-### The SDR status page
+### The SkyHarbor status page
 
 Bookmark it on your phone before you go up on the roof.
 
@@ -136,4 +138,6 @@ This project glues together other people's work:
 [AIS-catcher](https://github.com/jvde-github/AIS-catcher) (jvde-github).
 It downloads each one from its official source at install time. This project isn't affiliated with any of those networks.
 
-Made by WA7JH. MIT license.
+Pi SkyHarbor Feeder is an independent hobby project. It isn't affiliated with Phoenix Sky Harbor International Airport or with any of the tracking networks above.
+
+Imagined by WA7JH · Built by Claude. MIT license.

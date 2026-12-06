@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  pi-sdr-feeder - one-command ADS-B + AIS feeder for Raspberry Pi
+#  Pi SkyHarbor Feeder - one-command ADS-B + AIS feeder for Raspberry Pi
+#  Imagined by WA7JH · Built by Claude
 #
 #  One RTL-SDR on 1090 MHz feeds Flightradar24, FlightAware and ADS-B Exchange
 #  through a single decoder (dump1090-fa). An optional second RTL-SDR on
@@ -8,13 +9,15 @@
 #  is which and whether each one is receiving.
 #
 #  Usage (on a fresh Raspberry Pi OS Lite 64-bit, Bookworm):
-#     curl -sSL -o install.sh https://raw.githubusercontent.com/WA7JH/pi-sdr-feeder/main/install.sh
+#     curl -sSL -o install.sh https://raw.githubusercontent.com/WA7JH/pi-skyharbor-feeder/main/install.sh
 #     sudo bash install.sh
 #
 #  Safe to run again: it re-applies settings and skips work that is done.
 #  It only uses each network's own official installer.
 # =============================================================================
 set -u
+
+VERSION=1.1.0
 
 LOG=/var/log/pi-sdr-feeder.log
 STATE=/etc/pi-sdr-feeder.conf
@@ -49,11 +52,11 @@ run()   { echo "+ $*" >> "$LOG"; "$@" >> "$LOG" 2>&1; }
 # ---- 0. checks ---------------------------------------------------------------
 [ "$(id -u)" -eq 0 ] || { echo "Please run with sudo:  sudo bash install.sh"; exit 1; }
 touch "$LOG" 2>/dev/null || LOG=/tmp/pi-sdr-feeder.log
-echo "=== pi-sdr-feeder $(date) ===" >> "$LOG"
+echo "=== Pi SkyHarbor Feeder $VERSION $(date) ===" >> "$LOG"
 
 clear 2>/dev/null || true
 cat <<EOF
-${B}pi-sdr-feeder${N}
+${B}Pi SkyHarbor Feeder ${VERSION}${N}   (Imagined by WA7JH · Built by Claude)
 Turns this Raspberry Pi into a flight (ADS-B) and ship (AIS) feeder.
 
 You will need:
@@ -308,7 +311,7 @@ fi
 say "Step 6 of 7: SDR status page"
 mkdir -p /opt/sdr-status
 curl -fsSL -o /opt/sdr-status/sdr_status.py \
-  https://raw.githubusercontent.com/WA7JH/pi-sdr-feeder/main/sdr_status.py \
+  https://raw.githubusercontent.com/WA7JH/pi-skyharbor-feeder/main/sdr_status.py \
   || die "Could not download the status page."
 python3 - "$DO_ADSB" "$DO_AIS" "$ADSB_SERIAL" "$AIS_SERIAL" <<'PY'
 import json, sys
@@ -344,7 +347,7 @@ ok "Status page on port 8095."
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 SUMMARY=/root/pi-sdr-feeder-summary.txt
 {
-echo "pi-sdr-feeder setup summary  ($(date))"
+echo "Pi SkyHarbor Feeder $VERSION setup summary  ($(date))"
 echo
 echo "LOCAL PAGES (from any device on your network)"
 echo "  SDR status:      http://$IP:8095"
