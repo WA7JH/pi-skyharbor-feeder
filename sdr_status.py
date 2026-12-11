@@ -21,7 +21,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = 8095
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 
 # One entry per dongle, matched by the serial number written to its EEPROM.
 # The installer writes /opt/sdr-status/dongles.json; these are the defaults.
@@ -284,13 +284,30 @@ def station():
 _station = {"v": None, "t": 0.0}
 
 
-def map_data():
+def get_station():
+    """The receiver's location, looked up at most once a minute until found."""
     now = time.time()
     if _station["v"] is None and now - _station["t"] > 60:
         _station.update(v=station(), t=now)
+    return _station["v"]
+
+
+def map_page():
+    """The map opens on the station itself (or the whole world until it's known)."""
+    st = get_station()
+    if st:
+        centre, centred = "[%f, %f], 9" % (st["lat"], st["lon"]), "true"
+    else:
+        centre, centred = "[20, 0], 2", "false"
+    return (MAP_PAGE.replace("__VERSION__", VERSION)
+            .replace("__CENTER__", centre).replace("__CENTRED__", centred))
+
+
+def map_data():
     return {"time": time.strftime("%H:%M:%S"), "host": socket.gethostname(),
-            "station": _station["v"], "aircraft": map_aircraft(), "ships": map_ships(),
+            "station": get_station(), "aircraft": map_aircraft(), "ships": map_ships(),
             "cache": cache_info()}
+
 
 
 # ---------------------------------------------------------------- map cache ---
@@ -741,7 +758,7 @@ color:var(--txt);text-shadow:0 0 3px #000,0 0 3px #000}
  <div id="cache" class="cachel"></div>
 </div>
 <script>
-const map = L.map('map', {zoomControl:true, worldCopyJump:true}).setView([47.6,-122.6], 9);
+const map = L.map('map', {zoomControl:true, worldCopyJump:true}).setView(__CENTER__);
 // OpenStreetMap's standard map (no key needed) through the Pi's tile cache,
 // darkened in CSS to match SkyHarbor
 L.tileLayer('tiles/{z}/{x}/{y}.png', {
@@ -799,7 +816,7 @@ function upsert(key, layer, ll, ic, popup) {
   }
   m._seen = true;
 }
-let centred = false, home = null;
+let centred = __CENTRED__, home = null;
 function render(j) {
   document.getElementById('meta').textContent = j.host + ' · ' + j.time;
   if (j.station && !home) {
@@ -874,7 +891,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
         elif self.path.split("?")[0] == "/map":
-            body = MAP_PAGE.replace("__VERSION__", VERSION).encode()
+            body = map_page().encode()
             ctype = "text/html; charset=utf-8"
         elif self.path in ("/", "/index.html"):
             body = PAGE.replace("__VERSION__", VERSION).encode()
