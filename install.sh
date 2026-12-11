@@ -17,7 +17,7 @@
 # =============================================================================
 set -u
 
-SKYHARBOR_VERSION=1.4.0
+SKYHARBOR_VERSION=1.5.0
 
 LOG=/var/log/pi-sdr-feeder.log
 STATE=/etc/pi-sdr-feeder.conf
@@ -70,11 +70,39 @@ EOF
 echo
 
 . /etc/os-release 2>/dev/null || true
-if [ "${VERSION_CODENAME:-}" != "bookworm" ]; then
-  warn "This is tested on Raspberry Pi OS Bookworm. You have: ${PRETTY_NAME:-unknown}."
-  warn "Some networks' installers may not support it yet."
-  yesno "Continue anyway?" n || exit 1
-fi
+# Which Raspberry Pi OS? FlightAware (dump1090-fa, PiAware) only publishes packages for
+# Bookworm and older, so on Trixie the aircraft part can't be installed yet. Stop before
+# changing anything and explain, rather than failing halfway. Testers can skip this check
+# with:  sudo SKYHARBOR_ANY_OS=1 bash install.sh
+AIS_ONLY=n
+case "${VERSION_CODENAME:-unknown}" in
+  bookworm) ;;
+  trixie|forky|duke)
+    if [ "${SKYHARBOR_ANY_OS:-0}" != 1 ]; then
+      cat <<OSMSG
+${Y}This Pi is running ${PRETTY_NAME:-a newer Raspberry Pi OS (${VERSION_CODENAME})}.${N}
+
+FlightAware hasn't released its aircraft software (dump1090-fa and PiAware) for
+this version yet, so the aircraft part of SkyHarbor can't be installed on it.
+
+  ${B}For aircraft (and ships):${N} re-flash the SD card with the Bookworm version:
+    Raspberry Pi Imager > Choose OS > Raspberry Pi OS (other)
+      > ${B}Raspberry Pi OS (Legacy, 64-bit) Lite${N}   (its description says Bookworm)
+    then run this installer again. Bookworm still gets security updates.
+
+  ${B}For ships only (AIS):${N} that part works on this version, so you can carry on now.
+
+Nothing has been changed on this Pi yet.
+OSMSG
+      echo
+      yesno "Install ships (AIS) only on this version?" n || exit 0
+      AIS_ONLY=y
+    fi ;;
+  *)
+    warn "SkyHarbor is tested on Raspberry Pi OS Bookworm. You have: ${PRETTY_NAME:-unknown}."
+    warn "For the smoothest install use Raspberry Pi OS (Legacy, 64-bit) Lite, which is Bookworm."
+    yesno "Continue anyway?" n || exit 1 ;;
+esac
 if [ -f /etc/fr24feed.ini ] && grep -q '^receiver="dvbt"' /etc/fr24feed.ini 2>/dev/null && [ ! -f "$STATE" ]; then
   warn "This looks like a Pi24 (Flightradar24) image. Those have a known boot-partition"
   warn "problem that breaks updates. A fresh Raspberry Pi OS Lite card is strongly recommended."
@@ -97,7 +125,11 @@ NAME="${NAME// /-}"
   || die "Latitude/longitude must be decimal numbers and height a whole number of feet."
 echo
 echo "  Which feeds do you want?"
-yesno "Aircraft (ADS-B) - needs a 1090 MHz dongle?" "${DO_ADSB:-y}" && DO_ADSB=y || DO_ADSB=n
+if [ "$AIS_ONLY" = y ]; then
+  DO_ADSB=n; echo "  Aircraft (ADS-B): not available on this OS version yet - skipped."
+else
+  yesno "Aircraft (ADS-B) - needs a 1090 MHz dongle?" "${DO_ADSB:-y}" && DO_ADSB=y || DO_ADSB=n
+fi
 if [ "$DO_ADSB" = y ]; then
   yesno "  ...share with Flightradar24?"  "${DO_FR24:-y}" && DO_FR24=y || DO_FR24=n
   yesno "  ...share with FlightAware?"    "${DO_FA:-y}"   && DO_FA=y   || DO_FA=n
@@ -108,7 +140,11 @@ if [ "$DO_ADSB" = y ]; then
     ask FR24_KEY "Flightradar24 sharing key (optional)" "${FR24_KEY:-}"
   fi
 else DO_FR24=n; DO_FA=n; DO_ADSBX=n; fi
-yesno "Ships (AIS) - needs a second dongle on 162 MHz?" "${DO_AIS:-n}" && DO_AIS=y || DO_AIS=n
+if [ "$AIS_ONLY" = y ]; then
+  DO_AIS=y
+else
+  yesno "Ships (AIS) - needs a second dongle on 162 MHz?" "${DO_AIS:-n}" && DO_AIS=y || DO_AIS=n
+fi
 if [ "$DO_AIS" = y ]; then
   echo "  Optional: register at https://www.aiscatcher.org/addstation for a sharing key."
   ask AIS_KEY "aiscatcher.org sharing key (optional)" "${AIS_KEY:-}"

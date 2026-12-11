@@ -40,7 +40,8 @@ Each piece is optional. Pick the networks you want.
 ### 1. Flash the SD card
 
 1. Install **Raspberry Pi Imager** from raspberrypi.com/software.
-2. Choose your Pi model, then **Raspberry Pi OS Lite (64-bit)** based on **Bookworm**. If Imager lists a newer version first, look under *Raspberry Pi OS (other)* for the Bookworm / Legacy 64-bit Lite version.
+2. Choose your Pi model. For the operating system, choose **Raspberry Pi OS (other)**, then **Raspberry Pi OS (Legacy, 64-bit) Lite**. Its description says **Bookworm**.
+   - **Why not the newest version (Trixie)?** FlightAware hasn't released its aircraft software for Trixie yet, so the aircraft part can't be installed on it. If you run the installer on Trixie anyway, it stops before changing anything and explains your options. It can still install ships (AIS) only. Bookworm still gets security updates, and SkyHarbor will support Trixie once FlightAware does.
 3. Click **Edit settings** and set a username, password, Wi-Fi (if not using Ethernet), and **turn on SSH**.
 4. Write the card, put it in the Pi, plug in your dongle(s), and power it on.
 
@@ -143,6 +144,8 @@ Running the installer again is safe. It offers your previous answers as defaults
 - **Flightradar24 MLAT is turned off.** Flightradar24 asks for this when you also feed other networks. FlightAware and ADS-B Exchange still do MLAT for your station.
 - **Use a fresh SD card.** Old Pi24 (Flightradar24) images have a boot-partition problem that breaks system updates, and the installer warns you if it detects one.
 - The installer stores your answers in `/etc/pi-sdr-feeder.conf` (readable by root only).
+- **Works worldwide.** Flightradar24, FlightAware, ADS-B Exchange, AIS-catcher, aiscatcher.org and the OpenStreetMap background all work in any country, and the SkyHarbor map opens on your own station. 978 MHz UAT is used only in the United States.
+- **Check your local rules.** Receiving ADS-B and AIS is legal in most countries, but a few restrict listening to these signals or sharing what you receive. You're responsible for following the rules where you live.
 
 ## Credits
 

@@ -2,6 +2,12 @@
 
 All notable changes to Pi SkyHarbor Feeder (formerly pi-sdr-feeder). Newest first.
 
+## 1.5.0 — 2026-12-10
+
+- SkyHarbor map: opens on your own station instead of Puget Sound. Until the Pi knows its location it opens on a world view.
+- Installer: on Raspberry Pi OS Trixie it now stops **before changing anything** and explains why. FlightAware hasn't released dump1090-fa and PiAware for Trixie yet, so it points you to the Bookworm image (Raspberry Pi OS (Legacy, 64-bit) Lite) and offers a ships-only (AIS) install, which does work on Trixie. Other unexpected versions still get a warning and a choice. Testers can skip the check with `sudo SKYHARBOR_ANY_OS=1 bash install.sh`.
+- README: exact Raspberry Pi Imager steps for the Bookworm image and why, a note that SkyHarbor works worldwide (UAT 978 is US-only), and a reminder to check local rules on receiving and sharing ADS-B and AIS.
+
 ## 1.4.0 — 2026-12-05
 
 - SkyHarbor map: **saved on the Pi.** The Pi keeps its own copy of the map software (Leaflet) and of every OpenStreetMap background tile anyone views, in `/var/cache/sdr-status` (capped at 500 MB, oldest removed first; tiles refreshed after 30 days). Areas viewed once keep working when the internet is down, and phones and PCs only need to reach the Pi. The map legend shows how much is saved.
